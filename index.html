@@ -82,7 +82,7 @@
             <div>
               <label>Archivo CSV</label>
               <input id="fileInput" type="file" accept=".csv" />
-              <div class="hint">Formato por fila: <code>Nombre,Matrícula</code> (con o sin encabezado)</div>
+              <div class="hint">Formato por fila: <code>Nombre,Matrícula</code> (con o sin encabezado). Soporta acentos y eñes.</div>
             </div>
           </div>
           <div id="searchWrap" class="row" style="display:none">
@@ -144,7 +144,69 @@
     const fmtDateMX = (d) => d.toLocaleDateString('es-MX');
     const fmtTimeMX = (d) => d.toLocaleTimeString('es-MX');
 
+    // Función mejorada para detectar codificación
+    function detectEncoding(buffer) {
+      const view = new Uint8Array(buffer);
+      
+      // Detectar BOM UTF-8 (EF BB BF)
+      if (view.length >= 3 && view[0] === 0xEF && view[1] === 0xBB && view[2] === 0xBF) {
+        return 'utf-8';
+      }
+      
+      // Detectar BOM UTF-16 (FE FF o FF FE)
+      if (view.length >= 2) {
+        if ((view[0] === 0xFE && view[1] === 0xFF) || (view[0] === 0xFF && view[1] === 0xFE)) {
+          return 'utf-16';
+        }
+      }
+      
+      // Heurística simple para detectar ISO-8859-1 vs UTF-8
+      let isLikelyUTF8 = true;
+      let i = 0;
+      
+      while (i < view.length) {
+        // Carácter ASCII (0-127)
+        if (view[i] <= 0x7F) {
+          i++;
+          continue;
+        }
+        
+        // Secuencias UTF-8 multibyte
+        if (view[i] >= 0xC2 && view[i] <= 0xDF) {
+          // 2-byte sequence
+          if (i + 1 >= view.length || view[i + 1] < 0x80 || view[i + 1] > 0xBF) {
+            isLikelyUTF8 = false;
+            break;
+          }
+          i += 2;
+        } else if (view[i] >= 0xE0 && view[i] <= 0xEF) {
+          // 3-byte sequence
+          if (i + 2 >= view.length || view[i + 1] < 0x80 || view[i + 1] > 0xBF || view[i + 2] < 0x80 || view[i + 2] > 0xBF) {
+            isLikelyUTF8 = false;
+            break;
+          }
+          i += 3;
+        } else if (view[i] >= 0xF0 && view[i] <= 0xF4) {
+          // 4-byte sequence
+          if (i + 3 >= view.length || view[i + 1] < 0x80 || view[i + 1] > 0xBF || view[i + 2] < 0x80 || view[i + 2] > 0xBF || view[i + 3] < 0x80 || view[i + 3] > 0xBF) {
+            isLikelyUTF8 = false;
+            break;
+          }
+          i += 4;
+        } else {
+          // Byte no válido en UTF-8
+          isLikelyUTF8 = false;
+          break;
+        }
+      }
+      
+      return isLikelyUTF8 ? 'utf-8' : 'iso-8859-1';
+    }
+
     function parseCSV(text){
+      // Normalizar el texto para caracteres especiales
+      text = text.normalize('NFC');
+      
       // Parser simple que soporta comillas y comas básicas
       const rows = [];
       let cur = '', row = [], inQuotes = false; 
@@ -158,23 +220,36 @@
         else cur += c;
       }
       if (cur!=='' || row.length) { row.push(cur.trim()); rows.push(row); }
+      
       // limpiar filas vacías y detectar encabezado
       const clean = rows.filter(r => r.join('').trim() !== '');
       if (!clean.length) return [];
+      
       const hasHeader = !/^\d+\s*,/.test(clean[0].join(',')) && clean[0].some(x=>/nombre|matr/i.test(x||''));
       const dataRows = hasHeader ? clean.slice(1) : clean;
+      
       return dataRows.map((r,idx)=>({
-        name: (r[0]||`Estudiante ${idx+1}`).trim(),
+        name: (r[0]||`Estudiante ${idx+1}`).trim().normalize('NFC'),
         id: (r[1]||`ID${idx+1}`).toString().trim(),
         present: true
       })).filter(s=>s.name && s.id);
     }
 
+    // Función mejorada para descarga con codificación UTF-8 correcta
     function download(filename, content, mime='text/plain;charset=utf-8'){
-      const blob = new Blob([content], {type:mime});
+      // Agregar BOM (Byte Order Mark) para CSV para garantizar UTF-8
+      let finalContent = content;
+      if (mime.includes('csv')) {
+        // BOM para UTF-8
+        finalContent = '\ufeff' + content;
+      }
+      
+      const blob = new Blob([finalContent], {type: mime});
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = url; a.download = filename; a.click();
+      a.href = url; 
+      a.download = filename; 
+      a.click();
       URL.revokeObjectURL(url);
     }
 
@@ -266,26 +341,63 @@
       $('#searchWrap').style.display = students.length? 'block':'none';
     }
 
+    // Función mejorada para leer archivos con codificación correcta
     function handleFile(file){
       const reader = new FileReader();
       reader.onload = (e)=>{
-        students = parseCSV(String(e.target.result||''));
+        const buffer = e.target.result;
+        const encoding = detectEncoding(buffer);
+        
+        let text = '';
+        try {
+          if (encoding === 'utf-8') {
+            // Eliminar BOM si existe
+            const view = new Uint8Array(buffer);
+            let offset = 0;
+            if (view.length >= 3 && view[0] === 0xEF && view[1] === 0xBB && view[2] === 0xBF) {
+              offset = 3;
+            }
+            text = new TextDecoder('utf-8').decode(buffer.slice(offset));
+          } else if (encoding === 'iso-8859-1') {
+            // Convertir ISO-8859-1 a UTF-8
+            text = new TextDecoder('iso-8859-1').decode(buffer);
+          } else {
+            // Intentar con UTF-8 por defecto
+            text = new TextDecoder('utf-8').decode(buffer);
+          }
+        } catch (error) {
+          alert('Error al procesar el archivo: ' + error.message);
+          return;
+        }
+        
+        students = parseCSV(text);
         filtered = students.slice();
-        searchTerm=''; searchInput.value='';
+        searchTerm=''; 
+        if (searchInput) searchInput.value='';
         renderList();
         updateSummary();
       };
-      reader.readAsText(file,'utf-8');
+      
+      reader.onerror = () => {
+        alert('Error al leer el archivo. Intenta guardarlo como CSV con codificación UTF-8.');
+      };
+      
+      // Leer como ArrayBuffer para detectar la codificación
+      reader.readAsArrayBuffer(file);
     }
 
     fileInput.addEventListener('change',(e)=>{
       const f = e.target.files && e.target.files[0];
-      if (!f) return; handleFile(f);
+      if (!f) return; 
+      handleFile(f);
     });
 
     searchInput && searchInput.addEventListener('input', (e)=>{
-      searchTerm = e.target.value.toLowerCase();
-      filtered = students.filter(s => s.name.toLowerCase().includes(searchTerm) || s.id.toLowerCase().includes(searchTerm));
+      searchTerm = e.target.value.toLowerCase().normalize('NFC');
+      filtered = students.filter(s => 
+        s.name.toLowerCase().normalize('NFC').includes(searchTerm) || 
+        s.id.toLowerCase().normalize('NFC').includes(searchTerm)
+      );
       renderList();
     });
 
@@ -312,10 +424,19 @@
 
     function exportCSV(records){
       const arr = Array.isArray(records)? records : [records];
-      let csv = 'Grupo,Nombre,Matricula,Estado,Fecha,Hora\n';
+      let csv = 'Grupo,Nombre,Matrícula,Estado,Fecha,Hora\n';
       arr.forEach(r=>{
         r.students.forEach(s=>{
-          csv += `${r.group},"${s.name}","${s.id}",${s.status},${r.date},${r.time}\n`;
+          // Escapar comillas dobles y asegurar que los campos con caracteres especiales estén entre comillas
+          const escapeCsvField = (field) => {
+            const str = String(field || '');
+            if (str.includes('"') || str.includes(',') || str.includes('\n') || str.includes('\r')) {
+              return '"' + str.replace(/"/g, '""') + '"';
+            }
+            return str;
+          };
+          
+          csv += `${escapeCsvField(r.group)},${escapeCsvField(s.name)},${escapeCsvField(s.id)},${escapeCsvField(s.status)},${escapeCsvField(r.date)},${escapeCsvField(r.time)}\n`;
         });
       });
       download(`asistencia_${new Date().toISOString().slice(0,10)}.csv`, csv, 'text/csv;charset=utf-8');
@@ -327,7 +448,7 @@
       const arr = Array.isArray(records)? records : [records];
       const rows = [];
       arr.forEach(r=>{
-        r.students.forEach(s=> rows.push({Grupo:r.group,Nombre:s.name,Matricula:s.id,Estado:s.status,Fecha:r.date,Hora:r.time}));
+        r.students.forEach(s=> rows.push({Grupo:r.group,Nombre:s.name,Matrícula:s.id,Estado:s.status,Fecha:r.date,Hora:r.time}));
       });
       const ws = XLSX.utils.json_to_sheet(rows);
       const wb = XLSX.utils.book_new();
@@ -355,7 +476,7 @@
     // --- Historial ---
     function updateHistoryFilters(){
       const groups = getGroups();
-      groupFilter.innerHTML = '<option value="">Todos los grupos</option>' + groups.map(g=>`<option>${g}</option>`).join('');
+      groupFilter.innerHTML = '<option value="">Todos los grupos</option>' + groups.map(g=>`<option value="${g}">${g}</option>`).join('');
     }
 
     function applyHistoryFilters(list){
