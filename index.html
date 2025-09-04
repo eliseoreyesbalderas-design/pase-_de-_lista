@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sistema de Pase de Lista Digital</title>
+  <style>
+    :root{--bg:#f6f7fb;--card:#ffffff;--ink:#1f2937;--muted:#6b7280;--brand:#2563eb;--ok:#16a34a;--bad:#dc2626;--ring:#93c5fd}
+    *{box-sizing:border-box} html,body{height:100%}
+    body{margin:0;background:linear-gradient(135deg,#eef2ff,#f5faff);font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,"Helvetica Neue",Arial,"Noto Sans",sans-serif;color:var(--ink)}
+    .container{max-width:1100px;margin:0 auto;padding:16px}
+    header{background:var(--card);padding:18px 20px;border-radius:16px;box-shadow:0 8px 24px rgba(0,0,0,.06);margin-bottom:16px}
+    h1{margin:0;font-size:clamp(1.25rem,2.2vw,1.8rem);display:flex;gap:10px;align-items:center}
+    h1 span.logo{display:inline-grid;place-items:center;width:36px;height:36px;border-radius:10px;background:var(--brand);color:#fff;font-weight:700}
+    p.lead{margin:.25rem 0 0;color:var(--muted)}
+
+    .grid{display:grid;gap:16px}
+    @media (min-width: 1024px){.grid{grid-template-columns: 1fr 2fr}}
+
+    .card{background:var(--card);border-radius:16px;box-shadow:0 8px 24px rgba(0,0,0,.06);padding:16px}
+    .section-title{font-weight:700;margin:0 0 12px}
+    label{font-size:.9rem;color:var(--ink)}
+    input[type="text"],input[type="date"],input[type="file"],select{width:100%;padding:10px 12px;border:1px solid #e5e7eb;border-radius:10px;outline:none}
+    input:focus,select:focus{border-color:var(--brand);box-shadow:0 0 0 4px rgba(37,99,235,.15)}
+    .hint{color:var(--muted);font-size:.8rem;margin-top:6px}
+    .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 14px;border-radius:10px;border:0;cursor:pointer;font-weight:600}
+    .btn:focus{outline:2px solid var(--ring);outline-offset:2px}
+    .btn[disabled]{opacity:.6;cursor:not-allowed}
+    .primary{background:var(--brand);color:#fff}
+    .neutral{background:#6b7280;color:#fff}
+    .good{background:var(--ok);color:#fff}
+    .bad{background:var(--bad);color:#fff}
+    .ghost{background:#eef2ff;color:#1e3a8a}
+    .toolbar{display:grid;grid-template-columns:1fr;gap:8px}
+    .toolbar .row{display:grid;grid-template-columns:1fr;gap:10px}
+    @media (min-width: 540px){.toolbar .row{grid-template-columns:1fr}}
+
+    .searchbox{position:relative}
+    .searchbox input{padding-left:36px}
+    .searchbox svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);opacity:.6}
+
+    .summary{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+    .pill{border-radius:12px;padding:12px;text-align:center}
+    .pill.good{background:#ecfdf5;color:#065f46}
+    .pill.bad{background:#fef2f2;color:#991b1b}
+    .list{max-height:440px;overflow:auto;display:grid;gap:10px}
+    .student{display:flex;align-items:center;justify-content:space-between;border:2px solid #e5e7eb;border-radius:12px;padding:10px 12px;transition:.2s background,.2s border}
+    .student.present{border-color:#bbf7d0;background:#f0fdf4}
+    .student.absent{border-color:#fecaca;background:#fff1f2}
+    .student .meta{font-size:.85rem;color:var(--muted)}
+    .student .toggle{display:flex;align-items:center;gap:8px}
+
+    .history-header{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+    .record{border:1px solid #e5e7eb;border-radius:12px;padding:12px}
+    .chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin-top:8px}
+    .chip{padding:8px 10px;border-radius:10px;font-size:.85rem}
+    .chip.ok{background:#ecfdf5;color:#065f46}
+    .chip.no{background:#fef2f2;color:#991b1b}
+
+    .footer{margin:18px 0 6px;color:#94a3b8;font-size:.8rem;text-align:center}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1><span class="logo">AS</span> Sistema de Pase de Lista Digital</h1>
+      <p class="lead">Marca solo a quienes faltaron; el resto queda en asistencia automáticamente.</p>
+    </header>
+
+    <div id="app" class="grid">
+      <!-- Panel de control -->
+      <section class="card">
+        <h2 class="section-title">Cargar estudiantes</h2>
+        <div class="toolbar">
+          <div class="row">
+            <div>
+              <label>Grupo/Materia</label>
+              <input id="groupInput" type="text" placeholder="Ej: 3°A Matemáticas" />
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <label>Archivo CSV</label>
+              <input id="fileInput" type="file" accept=".csv" />
+              <div class="hint">Formato por fila: <code>Nombre,Matrícula</code> (con o sin encabezado)</div>
+            </div>
+          </div>
+          <div id="searchWrap" class="row" style="display:none">
+            <div class="searchbox">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M21 21l-4.35-4.35" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="2"/></svg>
+              <input id="searchInput" type="text" placeholder="Buscar por nombre o matrícula..." />
+            </div>
+          </div>
+        </div>
+
+        <div id="summary" class="summary" style="display:none">
+          <div class="pill good"><div id="presentCount" style="font-weight:700;font-size:1.25rem">0</div><div>Presentes</div></div>
+          <div class="pill bad"><div id="absentCount" style="font-weight:700;font-size:1.25rem">0</div><div>Faltas</div></div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px">
+          <button id="saveBtn" class="btn primary" disabled>Guardar lista</button>
+          <button id="newBtn" class="btn neutral" disabled>Nueva lista</button>
+          <button id="csvBtn" class="btn good" disabled>Exportar CSV</button>
+          <button id="excelBtn" class="btn ghost" title="Requiere internet para cargar SheetJS" disabled>Exportar Excel</button>
+        </div>
+      </section>
+
+      <!-- Lista -->
+      <section class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
+          <h2 class="section-title" style="margin:0">Lista de estudiantes <span id="count"></span></h2>
+          <button id="historyBtn" class="btn ghost">Ver historial</button>
+        </div>
+        <div id="list" class="list"></div>
+        <div id="empty" style="text-align:center;color:var(--muted);padding:40px">
+          <div style="font-size:2rem">📄</div>
+          Carga un CSV para comenzar
+        </div>
+      </section>
+    </div>
+
+    <!-- Historial -->
+    <section id="history" class="card" style="display:none;margin-top:16px">
+      <div class="history-header">
+        <h2 class="section-title" style="margin:0">Historial de asistencias</h2>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <input id="dateFilter" type="date" />
+          <select id="groupFilter"><option value="">Todos los grupos</option></select>
+          <button id="exportHistoryCsv" class="btn good">Exportar CSV</button>
+          <button id="exportHistoryExcel" class="btn ghost" title="Requiere internet para cargar SheetJS">Exportar Excel</button>
+          <button id="closeHistory" class="btn neutral">Cerrar</button>
+        </div>
+      </div>
+      <div id="historyBody" style="margin-top:12px;display:grid;gap:12px"></div>
+    </section>
+
+    <div class="footer">Funciona 100% offline. Tus listas se guardan en este navegador.</div>
+  </div>
+
+  <script>
+    // --- Utilidades ---
+    const $ = (sel) => document.querySelector(sel);
+    const fmtDateMX = (d) => d.toLocaleDateString('es-MX');
+    const fmtTimeMX = (d) => d.toLocaleTimeString('es-MX');
+
+    function parseCSV(text){
+      // Parser simple que soporta comillas y comas básicas
+      const rows = [];
+      let cur = '', row = [], inQuotes = false; 
+      for (let i=0;i<text.length;i++){
+        const c = text[i];
+        if (c === '"'){
+          if (inQuotes && text[i+1] === '"'){ cur += '"'; i++; }
+          else inQuotes = !inQuotes;
+        } else if (c === ',' && !inQuotes){ row.push(cur.trim()); cur=''; }
+        else if ((c === '\n' || c === '\r') && !inQuotes){ if (cur!=='' || row.length){ row.push(cur.trim()); rows.push(row); row=[]; cur=''; } }
+        else cur += c;
+      }
+      if (cur!=='' || row.length) { row.push(cur.trim()); rows.push(row); }
+      // limpiar filas vacías y detectar encabezado
+      const clean = rows.filter(r => r.join('').trim() !== '');
+      if (!clean.length) return [];
+      const hasHeader = !/^\d+\s*,/.test(clean[0].join(',')) && clean[0].some(x=>/nombre|matr/i.test(x||''));
+      const dataRows = hasHeader ? clean.slice(1) : clean;
+      return dataRows.map((r,idx)=>({
+        name: (r[0]||`Estudiante ${idx+1}`).trim(),
+        id: (r[1]||`ID${idx+1}`).toString().trim(),
+        present: true
+      })).filter(s=>s.name && s.id);
+    }
+
+    function download(filename, content, mime='text/plain;charset=utf-8'){
+      const blob = new Blob([content], {type:mime});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename; a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    // --- Estado ---
+    let students = [];
+    let filtered = [];
+    let searchTerm = '';
+
+    function getGroups(){ return JSON.parse(localStorage.getItem('attendanceGroups')||'[]'); }
+    function setGroups(g){ localStorage.setItem('attendanceGroups', JSON.stringify(g)); }
+    function getRecords(){ return JSON.parse(localStorage.getItem('attendanceRecords')||'[]'); }
+    function setRecords(r){ localStorage.setItem('attendanceRecords', JSON.stringify(r)); }
+
+    // --- UI binds ---
+    const groupInput = $('#groupInput');
+    const fileInput = $('#fileInput');
+    const searchWrap = $('#searchWrap');
+    const searchInput = $('#searchInput');
+    const list = $('#list');
+    const empty = $('#empty');
+    const count = $('#count');
+    const presentCount = $('#presentCount');
+    const absentCount = $('#absentCount');
+    const summary = $('#summary');
+    const saveBtn = $('#saveBtn');
+    const newBtn = $('#newBtn');
+    const csvBtn = $('#csvBtn');
+    const excelBtn = $('#excelBtn');
+    const historyBtn = $('#historyBtn');
+
+    const historySec = $('#history');
+    const closeHistory = $('#closeHistory');
+    const dateFilter = $('#dateFilter');
+    const groupFilter = $('#groupFilter');
+    const historyBody = $('#historyBody');
+    const exportHistoryCsv = $('#exportHistoryCsv');
+    const exportHistoryExcel = $('#exportHistoryExcel');
+
+    // Intentar cargar SheetJS dinámicamente solo si el usuario lo pide
+    let sheetJsLoaded = false;
+    async function ensureSheetJS(){
+      if (sheetJsLoaded) return true;
+      return new Promise((resolve)=>{
+        const s = document.createElement('script');
+        s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+        s.onload = ()=>{ sheetJsLoaded = true; resolve(true); };
+        s.onerror = ()=>{ alert('No se pudo cargar SheetJS. Verifica tu conexión.'); resolve(false); };
+        document.head.appendChild(s);
+      });
+    }
+
+    function renderList(){
+      const data = (searchTerm? filtered : students);
+      list.innerHTML = '';
+      if (!data.length){ empty.style.display = 'block'; count.textContent = ''; return; }
+      empty.style.display = 'none';
+      count.textContent = `(${students.length})`;
+      data.forEach(s=>{
+        const row = document.createElement('div');
+        row.className = 'student ' + (s.present? 'present':'absent');
+        row.innerHTML = `
+          <div>
+            <div style="font-weight:600">${s.name}</div>
+            <div class="meta">Matrícula: ${s.id}</div>
+          </div>
+          <label class="toggle">
+            <span>Marcar falta</span>
+            <input type="checkbox" ${!s.present?'checked':''} />
+          </label>`;
+        row.querySelector('input').addEventListener('change',()=>{
+          s.present = !row.querySelector('input').checked;
+          row.className = 'student ' + (s.present? 'present':'absent');
+          updateSummary();
+        });
+        list.appendChild(row);
+      });
+    }
+
+    function updateSummary(){
+      const present = students.filter(x=>x.present).length;
+      const absent = students.length - present;
+      presentCount.textContent = present;
+      absentCount.textContent = absent;
+      summary.style.display = students.length? 'grid':'none';
+      saveBtn.disabled = students.length===0 || !groupInput.value.trim();
+      newBtn.disabled = students.length===0;
+      csvBtn.disabled = students.length===0;
+      excelBtn.disabled = students.length===0;
+      $('#searchWrap').style.display = students.length? 'block':'none';
+    }
+
+    function handleFile(file){
+      const reader = new FileReader();
+      reader.onload = (e)=>{
+        students = parseCSV(String(e.target.result||''));
+        filtered = students.slice();
+        searchTerm=''; searchInput.value='';
+        renderList();
+        updateSummary();
+      };
+      reader.readAsText(file,'utf-8');
+    }
+
+    fileInput.addEventListener('change',(e)=>{
+      const f = e.target.files && e.target.files[0];
+      if (!f) return; handleFile(f);
+    });
+
+    searchInput && searchInput.addEventListener('input', (e)=>{
+      searchTerm = e.target.value.toLowerCase();
+      filtered = students.filter(s => s.name.toLowerCase().includes(searchTerm) || s.id.toLowerCase().includes(searchTerm));
+      renderList();
+    });
+
+    groupInput.addEventListener('input', ()=> updateSummary());
+
+    newBtn.addEventListener('click', ()=>{
+      students = []; filtered=[]; searchTerm='';
+      fileInput.value=''; groupInput.value='';
+      renderList(); updateSummary();
+    });
+
+    function buildRecord(){
+      const now = new Date();
+      return {
+        id: Date.now(),
+        group: groupInput.value.trim() || 'Sin grupo',
+        date: fmtDateMX(now),
+        time: fmtTimeMX(now),
+        timestamp: now.toISOString(),
+        students: students.map(s=>({ name:s.name, id:String(s.id), status: s.present? 'Asistencia':'Falta' })),
+        summary: { total: students.length, present: students.filter(s=>s.present).length, absent: students.filter(s=>!s.present).length }
+      };
+    }
+
+    function exportCSV(records){
+      const arr = Array.isArray(records)? records : [records];
+      let csv = 'Grupo,Nombre,Matricula,Estado,Fecha,Hora\n';
+      arr.forEach(r=>{
+        r.students.forEach(s=>{
+          csv += `${r.group},"${s.name}","${s.id}",${s.status},${r.date},${r.time}\n`;
+        });
+      });
+      download(`asistencia_${new Date().toISOString().slice(0,10)}.csv`, csv, 'text/csv;charset=utf-8');
+    }
+
+    async function exportExcel(records){
+      const ok = await ensureSheetJS();
+      if (!ok) return;
+      const arr = Array.isArray(records)? records : [records];
+      const rows = [];
+      arr.forEach(r=>{
+        r.students.forEach(s=> rows.push({Grupo:r.group,Nombre:s.name,Matricula:s.id,Estado:s.status,Fecha:r.date,Hora:r.time}));
+      });
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Asistencia');
+      XLSX.writeFile(wb, `asistencia_${new Date().toISOString().slice(0,10)}.xlsx`);
+    }
+
+    saveBtn.addEventListener('click', ()=>{
+      if (!groupInput.value.trim()) { alert('Ingresa el nombre del grupo o materia'); return; }
+      if (!students.length) { alert('Carga alumnos primero'); return; }
+      const recs = getRecords();
+      const record = buildRecord();
+      recs.push(record);
+      setRecords(recs);
+      // grupos
+      const groups = Array.from(new Set([...getGroups(), record.group]));
+      setGroups(groups);
+      alert(`¡Lista guardada!\nPresentes: ${record.summary.present}\nFaltas: ${record.summary.absent}`);
+      updateHistoryFilters();
+    });
+
+    csvBtn.addEventListener('click', ()=> exportCSV(buildRecord()));
+    excelBtn.addEventListener('click', ()=> exportExcel(buildRecord()));
+
+    // --- Historial ---
+    function updateHistoryFilters(){
+      const groups = getGroups();
+      groupFilter.innerHTML = '<option value="">Todos los grupos</option>' + groups.map(g=>`<option>${g}</option>`).join('');
+    }
+
+    function applyHistoryFilters(list){
+      const df = dateFilter.value ? fmtDateMX(new Date(dateFilter.value)) : '';
+      const gf = groupFilter.value || '';
+      return list.filter(r => (!df || r.date === df) && (!gf || r.group === gf));
+    }
+
+    function renderHistory(){
+      const recs = applyHistoryFilters(getRecords());
+      historyBody.innerHTML = '';
+      if (!recs.length){ historyBody.innerHTML = '<div style="text-align:center;color:var(--muted);padding:20px">No hay registros para el filtro seleccionado</div>'; return; }
+      recs.sort((a,b)=> b.id - a.id);
+      recs.forEach(r=>{
+        const div = document.createElement('div');
+        div.className = 'record';
+        div.innerHTML = `
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
+            <div>
+              <div style="font-weight:700">${r.group}</div>
+              <div class="meta">${r.date} - ${r.time}</div>
+            </div>
+            <div style="text-align:right">
+              <div style="color:#065f46">✓ ${r.summary.present} presentes</div>
+              <div style="color:#991b1b">✗ ${r.summary.absent} faltas</div>
+              <div style="margin-top:6px;display:flex;gap:6px;justify-content:flex-end">
+                <button class="btn good btn-csv">CSV</button>
+                <button class="btn ghost btn-xlsx">Excel</button>
+                <button class="btn bad btn-del">Eliminar</button>
+              </div>
+            </div>
+          </div>
+          <div class="chips">${r.students.map(s=>`<div class="chip ${s.status==='Asistencia'?'ok':'no'}"><b>${s.name}</b> — <span>${s.status}</span></div>`).join('')}</div>
+        `;
+        div.querySelector('.btn-csv').addEventListener('click', ()=> exportCSV(r));
+        div.querySelector('.btn-xlsx').addEventListener('click', ()=> exportExcel(r));
+        div.querySelector('.btn-del').addEventListener('click', ()=>{
+          if (!confirm('¿Eliminar este registro?')) return;
+          const all = getRecords().filter(x=>x.id !== r.id);
+          setRecords(all);
+          renderHistory();
+        });
+        historyBody.appendChild(div);
+      });
+    }
+
+    historyBtn.addEventListener('click', ()=>{
+      updateHistoryFilters();
+      historySec.style.display = 'block';
+      renderHistory();
+      window.scrollTo({top:document.body.scrollHeight, behavior:'smooth'});
+    });
+    closeHistory.addEventListener('click', ()=>{ historySec.style.display='none'; });
+    dateFilter.addEventListener('change', renderHistory);
+    groupFilter.addEventListener('change', renderHistory);
+    exportHistoryCsv.addEventListener('click', ()=>{
+      const recs = applyHistoryFilters(getRecords());
+      if (!recs.length) return alert('No hay registros para exportar');
+      exportCSV(recs);
+    });
+    exportHistoryExcel.addEventListener('click', async ()=>{
+      const recs = applyHistoryFilters(getRecords());
+      if (!recs.length) return alert('No hay registros para exportar');
+      await exportExcel(recs);
+    });
+
+    // Inicial
+    updateHistoryFilters();
+    updateSummary();
+  </script>
+</body>
+</html>
